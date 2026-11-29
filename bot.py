@@ -326,7 +326,31 @@ def handle_callbacks(call):
     data = call.data
 
     # زر الرد على المستخدم من قناة الدعم
+    def handle_callbacks(call):
+    uid = call.from_user.id
+    if check_ban_callback(call):
+        return
+
+    # 1. إذا كان الضغط على زر اللعبة
+    if call.game_short_name == "agla_black":
+        bot.answer_callback_query(
+            call.id,
+            url="https://رابط_العجلة_الفعلي_الخاص_بك.com"
+        )
+        return
+
+    # 2. تأمين data لكي لا يكون None أبداً
+    data = call.data or ""
+
+    # زر الرد على المستخدم من قناة الدعم
     if data.startswith("reply_user_"):
+        if not is_admin(uid):
+            bot.answer_callback_query(call.id, "...")
+            return
+        target_id = data.replace("reply_user_", "")
+        ...
+
+    if data.startswith("approve_wd_"):
         if not is_admin(uid):
             bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
             return
