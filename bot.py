@@ -1,4 +1,4 @@
-import os
+import  os
 import sqlite3
 import random
 import time
@@ -10,7 +10,7 @@ from telebot import types
 # ==================================================
 # إعدادات البوت والقنوات
 # ==================================================
-TOKEN = os.getenv("BOT_TOKEN", "9248890652:AAE77oe9TasFfJUQ0hRR2v59IMq5hrwJoFc")
+TOKEN = os.getenv("9248890652:AAE77oe9TasFfJUQ0hRR2v59IMq5hrwJoFc")
 OWNER_ID = 7110803688
 
 WITHDRAW_CHANNEL = "@YourWithdrawChannel"
