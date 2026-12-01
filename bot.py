@@ -322,13 +322,6 @@ def handle_callbacks(call):
     uid = call.from_user.id
     if check_ban_callback(call):
         return
-
-    data = call.data
-    def handle_callbacks(call):
-    uid = call.from_user.id
-    if check_ban_callback(call):
-        return
-
     # 1. الضغط على زر اللعبة
     if call.game_short_name == "agla_black":
         bot.answer_callback_query(
