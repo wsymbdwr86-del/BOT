@@ -332,32 +332,26 @@ def handle_callbacks(call):
 
     # 2. تأمين data لكي لا يكون None أبداً
     data = call.data or ""
-
     # زر الرد على المستخدم من قناة الدعم
     if data.startswith("reply_user_"):
         if not is_admin(uid):
-            bot.answer_callback_query(call.id, "...")
-            return
-        target_id = data.replace("reply_user_", "")
-        ...
-    if data.startswith("approve_wd_"):
-        if not is_admin(uid):
-    if data.startswith("approve_wd_"):
-        if not is_admin(uid):
-            bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+            bot.answer_callback_query(call.id, "غير مصرح لك")
             return
         target_id = data.replace("reply_user_", "")
         states[uid] = f"admin_reply_to_{target_id}"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, f"✍️ أرسل الرد للمستخدم (ID: `{target_id}`):", parse_mode="Markdown")
+        bot.send_message(call.message.chat.id, "اكتب ردك الآن:")
         return
 
+    # الموافقة على السحب
     if data.startswith("approve_wd_"):
         if not is_admin(uid):
-            bot.answer_callback_query(call.id, "⛔ للمشرفين فقط", show_alert=True)
+            bot.answer_callback_query(call.id, "غير مصرح لك")
             return
         target_uid = data.replace("approve_wd_", "")
         try:
+            ...
+
             bot.edit_message_text(
                 call.message.text + "\n\n✅ **حالة الطلب: تم القبول بنجاح ✔️**",
                 call.message.chat.id,
