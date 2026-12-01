@@ -16,7 +16,7 @@ TOKEN = os.getenv(
 )
 OWNER_ID = 7110803688
 
-WITHDRAW_CHANNEL = "@YourWithdrawChannel"
+WITHDRAW_CHANNEL = "@dhhdhdhshhshc"
 BALANCE_CHANNEL = "@YourBalanceChannel"
 SUPPORT_CHANNEL = "@YourSupportChannel"
 
