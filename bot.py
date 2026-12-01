@@ -17,8 +17,8 @@ TOKEN = os.getenv(
 OWNER_ID = 7110803688
 
 WITHDRAW_CHANNEL = "@dhhdhdhshhshc"
-BALANCE_CHANNEL = "@YourBalanceChannel"
-SUPPORT_CHANNEL = "@YourSupportChannel"
+BALANCE_CHANNEL = "@dhbsbsbsjsjj"
+SUPPORT_CHANNEL = "@dbshhshshzj"
 
 if TOKEN == "YOUR_BOT_TOKEN_HERE":
     raise RuntimeError("ضع توكن البوت الصحيح في TOKEN أولاً.")
