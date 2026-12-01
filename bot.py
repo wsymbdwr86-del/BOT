@@ -340,7 +340,6 @@ def handle_callbacks(call):
             return
         target_id = data.replace("reply_user_", "")
         ...
-
     if data.startswith("approve_wd_"):
         if not is_admin(uid):
     if data.startswith("approve_wd_"):
