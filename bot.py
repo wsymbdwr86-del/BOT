@@ -328,7 +328,7 @@ def handle_callbacks(call):
             call.id,
             url="https://t.me/BALCKDGGSH_BOT?game=agla_black"
    return) 
- return
+return
     # 2. تأمين data لكي لا يكون None أبداً
     data = call.data or ""
     # زر الرد على المستخدم من قناة الدعم
