@@ -327,9 +327,8 @@ def handle_callbacks(call):
         bot.answer_callback_query(
             call.id,
             url="https://t.me/BALCKDGGSH_BOT?game=agla_black"
-     return) 
-     return
-    # 2. تأمين data لكي لا يكون None أبداً
+     return)
+ # 2. تأمين data لكي لا يكون None أبداً
     data = call.data or ""
     # زر الرد على المستخدم من قناة الدعم
     if data.startswith("reply_user_"):
