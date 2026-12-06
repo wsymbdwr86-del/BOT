@@ -353,6 +353,8 @@ def handle_callbacks(call):
     if check_ban_callback(call):
         return
 
+    chat_id = call.message.chat.id if (call.message and call.message.chat) else uid
+
     if getattr(call, "game_short_name", None) == "agla_black":
         bot.answer_callback_query(
             call.id,
@@ -369,7 +371,7 @@ def handle_callbacks(call):
         target_id = data.replace("reply_user_", "")
         states[uid] = f"admin_reply_to_{target_id}"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "اكتب ردك الآن:")
+        bot.send_message(chat_id, "اكتب ردك الآن:")
         return
 
     if data.startswith("approve_wd_"):
@@ -378,11 +380,12 @@ def handle_callbacks(call):
             return
         target_uid = data.replace("approve_wd_", "")
         try:
-            bot.edit_message_text(
-                (call.message.text or "") + "\n\n✅ حالة الطلب: تم القبول بنجاح ✔️",
-                call.message.chat.id,
-                call.message.message_id
-            )
+            if call.message and call.message.chat:
+                bot.edit_message_text(
+                    (call.message.text or "") + "\n\n✅ حالة الطلب: تم القبول بنجاح ✔️",
+                    call.message.chat.id,
+                    call.message.message_id
+                )
             bot.send_message(int(target_uid), "🎉 تم قبول طلب السحب الخاص بك وتمت معالجته بنجاح!")
             bot.answer_callback_query(call.id, "✅ تم قبول الطلب وإشعار المستخدم.")
         except Exception as e:
@@ -401,11 +404,12 @@ def handle_callbacks(call):
                 with db_lock:
                     cursor.execute("UPDATE users SET balance=balance+? WHERE user_id=?", (amount, int(target_uid)))
                     db.commit()
-            bot.edit_message_text(
-                (call.message.text or "") + "\n\n❌ حالة الطلب: تم الرفض وإعادة الرصيد 🔄",
-                call.message.chat.id,
-                call.message.message_id
-            )
+            if call.message and call.message.chat:
+                bot.edit_message_text(
+                    (call.message.text or "") + "\n\n❌ حالة الطلب: تم الرفض وإعادة الرصيد 🔄",
+                    call.message.chat.id,
+                    call.message.message_id
+                )
             bot.send_message(int(target_uid), f"❌ عذراً، تم رفض طلب السحب وتمت إعادة {amount} نقطة إلى رصيدك.")
             bot.answer_callback_query(call.id, "❌ تم رفض الطلب وإعادة الرصيد.")
         except Exception as e:
@@ -451,7 +455,7 @@ def handle_callbacks(call):
 
         bot.answer_callback_query(call.id, f"🎁 مبروك! ربحت: {prize_text}", show_alert=True)
         bot.send_message(
-            call.message.chat.id,
+            chat_id,
             f"🎡 نتيجة تدوير عجلة الحظ:\n\n"
             f"🎉 مبروك يا مبدع! ربحت معنا: {prize_text}\n"
             f"💰 تمت إضافة الجائزة إلى رصيدك بنجاح!"
@@ -461,20 +465,20 @@ def handle_callbacks(call):
     if data == "btn_ref":
         link = f"https://t.me/{BOT_USERNAME}?start={uid}"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, f"🔗 رابط الإحالة الخاص بك:\n\n{link}")
+        bot.send_message(chat_id, f"🔗 رابط الإحالة الخاص بك:\n\n{link}")
 
     elif data == "btn_balance":
         user = get_user(uid)
         if not user:
-            register_user(call.message)
+            register_user(call.message or call)
             user = get_user(uid)
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, f"💰 رصيدك الحالي: {user[2]} نقطة")
+        bot.send_message(chat_id, f"💰 رصيدك الحالي: {user[2]} نقطة")
 
     elif data == "btn_withdraw":
         user = get_user(uid)
         if not user:
-            register_user(call.message)
+            register_user(call.message or call)
             user = get_user(uid)
         min_w = int(get_setting("min_withdraw") or 100)
         if user[2] < min_w:
@@ -504,18 +508,18 @@ def handle_callbacks(call):
             kb.add(types.InlineKeyboardButton(f"💳 {m[0]}", callback_data=f"withdraw_meth_{m[0]}"))
 
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "💸 اختر طريقة السحب المناسبة:", reply_markup=kb)
+        bot.send_message(chat_id, "💸 اختر طريقة السحب المناسبة:", reply_markup=kb)
 
     elif data.startswith("withdraw_meth_"):
         meth_name = data.replace("withdraw_meth_", "")
         states[uid] = f"withdraw_amount_{meth_name}"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, f"📝 الطريقة المحددة: {meth_name}\n\nأرسل الآن المبلغ المراد سحبه (أرقام فقط):")
+        bot.send_message(chat_id, f"📝 الطريقة المحددة: {meth_name}\n\nأرسل الآن المبلغ المراد سحبه (أرقام فقط):")
 
     elif data == "btn_gift":
         states[uid] = "user_gift"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "🎁 أرسل كود الهدية الآن:")
+        bot.send_message(chat_id, "🎁 أرسل كود الهدية الآن:")
 
     elif data == "btn_daily":
         today = date.today().isoformat()
@@ -548,12 +552,12 @@ def handle_callbacks(call):
     elif data == "btn_my_info":
         user = get_user(uid)
         if not user:
-            register_user(call.message)
+            register_user(call.message or call)
             user = get_user(uid)
         uname = f"@{user[1]}" if user[1] else "لا يوجد"
         bot.answer_callback_query(call.id)
         bot.send_message(
-            call.message.chat.id,
+            chat_id,
             f"ℹ️ معلومات حسابك:\n\n🆔 المعرف: {uid}\n👤 اليوزر: {uname}\n💰 الرصيد: {user[2]} نقطة\n👥 الإحالات: {user[3]}"
         )
 
@@ -566,22 +570,22 @@ def handle_callbacks(call):
             name = f"@{u[0]}" if u[0] else f"ID: {u[1]}"
             text += f"{i}. {name} ⟵ {u[2]} إحالة\n"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, text)
+        bot.send_message(chat_id, text)
 
     elif data == "btn_support":
         states[uid] = "user_support"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "📞 أرسل رسالتك لفريق الدعم الفني:")
+        bot.send_message(chat_id, "📞 أرسل رسالتك لفريق الدعم الفني:")
 
     elif data == "adm_main_menu":
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "🏠 القائمة الرئيسية:", reply_markup=main_menu_markup())
+        bot.send_message(chat_id, "🏠 القائمة الرئيسية:", reply_markup=main_menu_markup())
 
     elif data == "adm_panel":
         if not is_admin(uid):
             return
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "👨‍💻 لوحة الإدارة:", reply_markup=admin_menu_markup())
+        bot.send_message(chat_id, "👨‍💻 لوحة الإدارة:", reply_markup=admin_menu_markup())
 
     elif data == "adm_stats":
         if not is_admin(uid):
@@ -592,7 +596,7 @@ def handle_callbacks(call):
             cursor.execute("SELECT COALESCE(SUM(balance), 0) FROM users")
             p_total = cursor.fetchone()[0]
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, f"📊 إحصائيات البوت:\n\n👥 المستخدمين: {u_count}\n💰 إجمالي الأرصدة: {p_total}")
+        bot.send_message(chat_id, f"📊 إحصائيات البوت:\n\n👥 المستخدمين: {u_count}\n💰 إجمالي الأرصدة: {p_total}")
 
     elif data == "adm_ref_reward":
         if not is_owner(uid):
@@ -600,77 +604,77 @@ def handle_callbacks(call):
             return
         states[uid] = "admin_ref"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, f"🎁 مكافأة الإحالات الحالية: {get_setting('ref_reward')}\nأرسل القيمة الجديدة:")
+        bot.send_message(chat_id, f"🎁 مكافأة الإحالات الحالية: {get_setting('ref_reward')}\nأرسل القيمة الجديدة:")
 
     elif data == "adm_temp_ref":
         if not is_admin(uid):
             return
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "🔥 مكافأة الإحالات المؤقتة.")
+        bot.send_message(chat_id, "🔥 مكافأة الإحالات المؤقتة.")
 
     elif data == "adm_withdraw_req":
         if not is_admin(uid):
             return
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, f"📥 طلبات السحب تصل مباشرة لقناة: {WITHDRAW_CHANNEL}")
+        bot.send_message(chat_id, f"📥 طلبات السحب تصل مباشرة لقناة: {WITHDRAW_CHANNEL}")
 
     elif data == "adm_withdraw_limits":
         if not is_admin(uid):
             return
         states[uid] = "admin_set_min_w"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, f"⚖️ الحد الأدنى الحالي: {get_setting('min_withdraw')}\nأرسل القيمة الجديدة:")
+        bot.send_message(chat_id, f"⚖️ الحد الأدنى الحالي: {get_setting('min_withdraw')}\nأرسل القيمة الجديدة:")
 
     elif data == "adm_daily_limit":
         if not is_admin(uid):
             return
         states[uid] = "admin_set_daily_limit"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, f"📅 سقف السحب اليومي الحالي: {get_setting('daily_withdraw_limit')}\nأرسل العدد الجديد:")
+        bot.send_message(chat_id, f"📅 سقف السحب اليومي الحالي: {get_setting('daily_withdraw_limit')}\nأرسل العدد الجديد:")
 
     elif data == "adm_add_chan":
         if not is_admin(uid):
             return
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "➕ أرسل معرف القناة المراد إضافتها:")
+        bot.send_message(chat_id, "➕ أرسل معرف القناة المراد إضافتها:")
 
     elif data == "adm_del_chan":
         if not is_admin(uid):
             return
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "🗑️ أرسل معرف القناة المراد حذفها:")
+        bot.send_message(chat_id, "🗑️ أرسل معرف القناة المراد حذفها:")
 
     elif data == "adm_add_balance":
         if not is_admin(uid):
             return
         states[uid] = "admin_points"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "💰 أرسل المعرف والكمية (مثال: 123456789 50):")
+        bot.send_message(chat_id, "💰 أرسل المعرف والكمية (مثال: 123456789 50):")
 
     elif data == "adm_sub_balance":
         if not is_admin(uid):
             return
         states[uid] = "admin_sub_points"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "💸 أرسل المعرف والكمية للخصم (مثال: 123456789 20):")
+        bot.send_message(chat_id, "💸 أرسل المعرف والكمية للخصم (مثال: 123456789 20):")
 
     elif data == "adm_manage_users":
         if not is_admin(uid):
             return
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "👥 إدارة المستخدمين.")
+        bot.send_message(chat_id, "👥 إدارة المستخدمين.")
 
     elif data == "adm_broadcast":
         if not is_admin(uid):
             return
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "📢 أرسل نص الإعلان:")
+        bot.send_message(chat_id, "📢 أرسل نص الإعلان:")
 
     elif data == "adm_offers":
         if not is_admin(uid):
             return
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "🎁 إدارة العروض.")
+        bot.send_message(chat_id, "🎁 إدارة العروض.")
 
     elif data == "adm_manage_gifts":
         if not is_admin(uid):
@@ -682,14 +686,14 @@ def handle_callbacks(call):
         for r in rows:
             res += f"🔑 {r[0]} ⟵ القيمة: {r[1]} | الاستخدامات: {r[3]}/{r[2]}\n"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, res if rows else "📭 لا توجد أكواد نشطة.")
+        bot.send_message(chat_id, res if rows else "📭 لا توجد أكواد نشطة.")
 
     elif data == "adm_create_gift":
         if not is_admin(uid):
             return
         states[uid] = "admin_gift_name"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "🎟️ خطوة 1/3: أرسل الآن اسم الكود (مثلاً: WELCOME):")
+        bot.send_message(chat_id, "🎟️ خطوة 1/3: أرسل الآن اسم الكود (مثلاً: WELCOME):")
 
     elif data == "adm_del_old_gifts":
         if not is_admin(uid):
@@ -713,44 +717,44 @@ def handle_callbacks(call):
             return
         states[uid] = "admin_daily_val"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "🎁 أرسل القيمة الجديدة للهدية اليومية:")
+        bot.send_message(chat_id, "🎁 أرسل القيمة الجديدة للهدية اليومية:")
 
     elif data == "adm_edit_desc":
         if not is_admin(uid):
             return
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "📖 أرسل شرح البوت الجديد:")
+        bot.send_message(chat_id, "📖 أرسل شرح البوت الجديد:")
 
     elif data == "adm_wheel":
         if not is_admin(uid):
             return
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "🎡 إدارة عجلة الحظ:", reply_markup=wheel_menu_markup())
+        bot.send_message(chat_id, "🎡 إدارة عجلة الحظ:", reply_markup=wheel_menu_markup())
 
     elif data == "adm_sham_cash":
         if not is_admin(uid):
             return
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "💳 إعدادات شام كاش.")
+        bot.send_message(chat_id, "💳 إعدادات شام كاش.")
 
     elif data == "wh_settings":
         if not is_admin(uid):
             return
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "⚙️ إعدادات العجلة.")
+        bot.send_message(chat_id, "⚙️ إعدادات العجلة.")
 
     elif data == "wh_limits":
         if not is_admin(uid):
             return
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "⚙️ تعديل حدود سحب العجلة.")
+        bot.send_message(chat_id, "⚙️ تعديل حدود سحب العجلة.")
 
     elif data == "wh_add_prize":
         if not is_admin(uid):
             return
         states[uid] = "admin_wheel_prize"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "➕ أرسل اسم الجائزة واحتمالها (مثال: 50نقطة 1.5):")
+        bot.send_message(chat_id, "➕ أرسل اسم الجائزة واحتمالها (مثال: 50نقطة 1.5):")
 
     elif data == "wh_list_prizes":
         if not is_admin(uid):
@@ -762,19 +766,19 @@ def handle_callbacks(call):
         for r in rows:
             res += f"🏆 {r[0]} — {r[1]}%\n"
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, res if rows else "📭 لا توجد جوائز.")
+        bot.send_message(chat_id, res if rows else "📭 لا توجد جوائز.")
 
     elif data == "wh_users":
         if not is_admin(uid):
             return
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "👥 إدارة مستخدمي العجلة.")
+        bot.send_message(chat_id, "👥 إدارة مستخدمي العجلة.")
 
     elif data == "wh_withdrawals":
         if not is_admin(uid):
             return
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, "💸 طلبات سحب العجلة.")
+        bot.send_message(chat_id, "💸 طلبات سحب العجلة.")
 
     elif data == "wh_stats":
         if not is_admin(uid):
@@ -783,7 +787,7 @@ def handle_callbacks(call):
             cursor.execute("SELECT SUM(probability) FROM wheel_prizes")
             tot = cursor.fetchone()[0] or 0.0
         bot.answer_callback_query(call.id)
-        bot.send_message(call.message.chat.id, f"🔄 مجموع احتمالات العجلة: {tot}%")
+        bot.send_message(chat_id, f"🔄 مجموع احتمالات العجلة: {tot}%")
 
 # ==================================================
 # استقبال النصوص والحالات
