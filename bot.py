@@ -121,11 +121,14 @@ with db_lock:
     cursor.execute("INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)", ("min_withdraw", "100"))
     cursor.execute("INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)", ("daily_withdraw_limit", "17"))
     cursor.execute("INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)", ("wheel_enabled", "1"))
+    cursor.execute("INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)", ("temp_ref_reward", "0"))
+    cursor.execute("INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)", ("temp_ref_until", ""))
     db.commit()
 
 states = {}
 temp_withdraw_data = {}
 temp_gift_data = {}
+temp_ref_data = {}
 
 # ==================================================
 # تسجيل اختصارات الأوامر في تيليجرام (Menu Commands)
@@ -190,6 +193,18 @@ def save_setting(name, value):
     with db_lock:
         cursor.execute("INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)", (name, str(value)))
         db.commit()
+
+def get_active_ref_reward():
+    until_str = get_setting("temp_ref_until")
+    temp_val_str = get_setting("temp_ref_reward")
+    if until_str and temp_val_str:
+        try:
+            until_dt = datetime.fromisoformat(until_str)
+            if datetime.now() < until_dt:
+                return int(temp_val_str)
+        except ValueError:
+            pass
+    return int(get_setting("ref_reward") or 10)
 
 def is_wheel_enabled():
     return get_setting("wheel_enabled") != "0"
@@ -311,6 +326,7 @@ def register_user(message, inviter=None):
     if get_user(uid):
         return False
     username = message.from_user.username or ""
+    reward = get_active_ref_reward()
     with db_lock:
         valid_inviter = None
         if inviter and inviter != uid:
@@ -323,9 +339,6 @@ def register_user(message, inviter=None):
             (uid, username, valid_inviter)
         )
         if valid_inviter:
-            cursor.execute("SELECT value FROM settings WHERE name='ref_reward'")
-            row = cursor.fetchone()
-            reward = int(row[0]) if row else 10
             cursor.execute(
                 "UPDATE users SET referrals=referrals+1, balance=balance+? WHERE user_id=?",
                 (reward, valid_inviter)
@@ -632,8 +645,13 @@ def handle_callbacks(call):
     elif data == "adm_temp_ref":
         if not is_admin(uid):
             return
+        temp_ref_data.pop(uid, None)
+        states[uid] = "admin_temp_ref_value"
         bot.answer_callback_query(call.id)
-        bot.send_message(chat_id, "🔥 مكافأة الإحالات المؤقتة.")
+        bot.send_message(
+            chat_id,
+            "🔥 إعداد مكافأة الإحالات المؤقتة\n\n1️⃣ أرسل الآن **قيمة المكافأة** (أرقام فقط):"
+        )
 
     elif data == "adm_withdraw_req":
         if not is_admin(uid):
@@ -868,6 +886,7 @@ def handle_text(message):
         states.pop(uid, None)
         temp_withdraw_data.pop(uid, None)
         temp_gift_data.pop(uid, None)
+        temp_ref_data.pop(uid, None)
         bot.reply_to(message, "تم إلغاء العملية.")
         return
 
@@ -875,6 +894,56 @@ def handle_text(message):
         return
 
     state = states.get(uid)
+
+    if state == "admin_temp_ref_value":
+        if not is_admin(uid):
+            states.pop(uid, None)
+            return
+        try:
+            val = int(text)
+            if val <= 0:
+                bot.reply_to(message, "❌ يرجى إرسال قيمة أكبر من صفر:")
+                return
+            temp_ref_data[uid] = {"reward": val}
+            states[uid] = "admin_temp_ref_minutes"
+            bot.reply_to(
+                message,
+                f"✅ تم تحديد القيمة: {val} نقطة.\n\n2️⃣ أرسل الآن **الوقت بالدقائق** (أرقام فقط):"
+            )
+        except ValueError:
+            bot.reply_to(message, "❌ يرجى إرسال أرقام صحيحة فقط للقيمة:")
+        return
+
+    if state == "admin_temp_ref_minutes":
+        if not is_admin(uid):
+            states.pop(uid, None)
+            return
+        try:
+            minutes = int(text)
+            if minutes <= 0:
+                bot.reply_to(message, "❌ يرجى إرسال عدد دقائق أكبر من صفر:")
+                return
+            info = temp_ref_data.get(uid)
+            if not info:
+                states.pop(uid, None)
+                bot.reply_to(message, "❌ حدث خطأ، أعد المحاولة من لوحة الإدارة.")
+                return
+            reward_val = info["reward"]
+            until_dt = datetime.now() + timedelta(minutes=minutes)
+            save_setting("temp_ref_reward", str(reward_val))
+            save_setting("temp_ref_until", until_dt.isoformat())
+            states.pop(uid, None)
+            temp_ref_data.pop(uid, None)
+            bot.reply_to(
+                message,
+                f"🔥 تم تفعيل مكافأة الإحالات المؤقتة بنجاح!\n\n"
+                f"🎁 القيمة: {reward_val} نقطة\n"
+                f"⏱️ المدة: {minutes} دقيقة\n"
+                f"⏳ تنتهي في: {until_dt.strftime('%Y-%m-%d %H:%M:%S')}"
+            )
+        except ValueError:
+            bot.reply_to(message, "❌ يرجى إرسال رقم صحيح للوقت بالدقائق:")
+        return
 
     if state == "admin_wh_add_spin":
         if not is_admin(uid):
