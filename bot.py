@@ -13,7 +13,7 @@ from telebot import types
 # ==================================================
 TOKEN = os.getenv(
     "BOT_TOKEN",
-    "9248890652:AAG__ZsAPPfW31HO7GTO4gZqNGiIwa1P6fQ"
+    "9248890652:AAG77ZsAPPfW31HO7GTO4gZqNGiIwa1P6fQ"
 )
 OWNER_ID = 7110803688
 
