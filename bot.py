@@ -261,7 +261,6 @@ def admin_menu_markup():
     )
     kb.add(types.InlineKeyboardButton("👥 البحث وإدارة المستخدمين", callback_data="adm_manage_users"))
     kb.add(types.InlineKeyboardButton("📢 إرسال وإدارة الإعلانات", callback_data="adm_broadcast"))
-    kb.add(types.InlineKeyboardButton("🎁 إضافة وتعديل العروض", callback_data="adm_offers"))
     kb.add(
         types.InlineKeyboardButton("📋 إدارة أكواد الهدايا", callback_data="adm_manage_gifts"),
         types.InlineKeyboardButton("🎟️ إنشاء كود هدية", callback_data="adm_create_gift")
@@ -281,11 +280,9 @@ def wheel_menu_markup():
     kb = types.InlineKeyboardMarkup(row_width=1)
     kb.add(
         types.InlineKeyboardButton("⚙️ إعدادات العجلة", callback_data="wh_settings"),
-        types.InlineKeyboardButton("⚙️ تعديل حدود السحب", callback_data="wh_limits"),
         types.InlineKeyboardButton("➕ إضافة جائزة", callback_data="wh_add_prize"),
         types.InlineKeyboardButton("🎁 قائمة الجوائز وإدارتها", callback_data="wh_list_prizes"),
         types.InlineKeyboardButton("👥 إدارة مستخدمي العجلة", callback_data="wh_users"),
-        types.InlineKeyboardButton("💸 طلبات سحب العجلة", callback_data="wh_withdrawals"),
         types.InlineKeyboardButton("🔄 تحديث الإحصائيات", callback_data="wh_stats"),
         types.InlineKeyboardButton("↩️ لوحة الإدارة", callback_data="adm_panel")
     )
@@ -688,12 +685,6 @@ def handle_callbacks(call):
         bot.answer_callback_query(call.id)
         bot.send_message(chat_id, "📢 أرسل نص الإعلان:")
 
-    elif data == "adm_offers":
-        if not is_admin(uid):
-            return
-        bot.answer_callback_query(call.id)
-        bot.send_message(chat_id, "🎁 إدارة العروض.")
-
     elif data == "adm_manage_gifts":
         if not is_admin(uid):
             return
@@ -804,12 +795,6 @@ def handle_callbacks(call):
                 reply_markup=wheel_settings_markup()
             )
 
-    elif data == "wh_limits":
-        if not is_admin(uid):
-            return
-        bot.answer_callback_query(call.id)
-        bot.send_message(chat_id, "⚙️ تعديل حدود سحب العجلة.")
-
     elif data == "wh_add_prize":
         if not is_admin(uid):
             return
@@ -834,12 +819,6 @@ def handle_callbacks(call):
             return
         bot.answer_callback_query(call.id)
         bot.send_message(chat_id, "👥 إدارة مستخدمي العجلة.")
-
-    elif data == "wh_withdrawals":
-        if not is_admin(uid):
-            return
-        bot.answer_callback_query(call.id)
-        bot.send_message(chat_id, "💸 طلبات سحب العجلة.")
 
     elif data == "wh_stats":
         if not is_admin(uid):
