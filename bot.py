@@ -288,6 +288,14 @@ def wheel_menu_markup():
     )
     return kb
 
+def wheel_users_markup():
+    kb = types.InlineKeyboardMarkup(row_width=1)
+    kb.add(
+        types.InlineKeyboardButton("🎡 إضافة لفة لشخص عبر ID", callback_data="wh_add_spin"),
+        types.InlineKeyboardButton("↩️ رجوع لإدارة العجلة", callback_data="adm_wheel")
+    )
+    return kb
+
 def wheel_settings_markup():
     enabled = is_wheel_enabled()
     kb = types.InlineKeyboardMarkup(row_width=1)
@@ -817,8 +825,27 @@ def handle_callbacks(call):
     elif data == "wh_users":
         if not is_admin(uid):
             return
+        with db_lock:
+            cursor.execute("SELECT COUNT(*), COALESCE(SUM(spins), 0) FROM users")
+            u_cnt, tot_spins = cursor.fetchone()
         bot.answer_callback_query(call.id)
-        bot.send_message(chat_id, "👥 إدارة مستخدمي العجلة.")
+        bot.send_message(
+            chat_id,
+            f"👥 إدارة مستخدمي العجلة\n\n"
+            f"👤 إجمالي المستخدمين: {u_cnt}\n"
+            f"🎡 إجمالي اللفات المسجلة: {tot_spins}",
+            reply_markup=wheel_users_markup()
+        )
+
+    elif data == "wh_add_spin":
+        if not is_admin(uid):
+            return
+        states[uid] = "admin_wh_add_spin"
+        bot.answer_callback_query(call.id)
+        bot.send_message(
+            chat_id,
+            "🎡 أرسل آيدي المستخدم وعدد اللفات المراد إضافتها (مثال: 123456789 2):"
+        )
 
     elif data == "wh_stats":
         if not is_admin(uid):
@@ -848,6 +875,42 @@ def handle_text(message):
         return
 
     state = states.get(uid)
+
+    if state == "admin_wh_add_spin":
+        if not is_admin(uid):
+            states.pop(uid, None)
+            return
+        try:
+            parts = text.split()
+            if len(parts) != 2:
+                raise ValueError("Invalid format")
+            target_id = int(parts[0])
+            spins_add = int(parts[1])
+            if spins_add <= 0:
+                bot.reply_to(message, "❌ يجب أن يكون عدد اللفات أكبر من صفر.")
+                return
+            with db_lock:
+                cursor.execute("SELECT spins FROM users WHERE user_id=?", (target_id,))
+                row = cursor.fetchone()
+                if not row:
+                    bot.reply_to(message, "❌ هذا المستخدم غير مسجل في قاعدة بيانات البوت.")
+                    return
+                cursor.execute("UPDATE users SET spins = COALESCE(spins, 0) + ? WHERE user_id=?", (spins_add, target_id))
+                db.commit()
+                cursor.execute("SELECT spins FROM users WHERE user_id=?", (target_id,))
+                new_spins = cursor.fetchone()[0]
+            states.pop(uid, None)
+            bot.reply_to(
+                message,
+                f"✅ تمت إضافة {spins_add} لفة للمستخدم {target_id}.\n🎡 إجمالي لفاته الآن: {new_spins}"
+            )
+            try:
+                bot.send_message(target_id, f"🎡 مبروك! أضافت الإدارة لك {spins_add} لفة في عجلة الحظ.")
+            except Exception:
+                pass
+        except ValueError:
+            bot.reply_to(message, "❌ صيغة خاطئة. أرسل الآيدي وعدد اللفات مثل: 123456789 2")
+        return
 
     if state and state.startswith("admin_reply_to_"):
         target_id = int(state.replace("admin_reply_to_", ""))
