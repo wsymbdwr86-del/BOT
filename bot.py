@@ -120,6 +120,7 @@ with db_lock:
     cursor.execute("INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)", ("ref_reward", "10"))
     cursor.execute("INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)", ("min_withdraw", "100"))
     cursor.execute("INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)", ("daily_withdraw_limit", "17"))
+    cursor.execute("INSERT OR IGNORE INTO settings (name, value) VALUES (?, ?)", ("wheel_enabled", "1"))
     db.commit()
 
 states = {}
@@ -189,6 +190,9 @@ def save_setting(name, value):
     with db_lock:
         cursor.execute("INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)", (name, str(value)))
         db.commit()
+
+def is_wheel_enabled():
+    return get_setting("wheel_enabled") != "0"
 
 def get_user(user_id):
     with db_lock:
@@ -285,6 +289,16 @@ def wheel_menu_markup():
         types.InlineKeyboardButton("🔄 تحديث الإحصائيات", callback_data="wh_stats"),
         types.InlineKeyboardButton("↩️ لوحة الإدارة", callback_data="adm_panel")
     )
+    return kb
+
+def wheel_settings_markup():
+    enabled = is_wheel_enabled()
+    kb = types.InlineKeyboardMarkup(row_width=1)
+    if enabled:
+        kb.add(types.InlineKeyboardButton("🛑 إيقاف تشغيل العجلة", callback_data="wh_toggle_off"))
+    else:
+        kb.add(types.InlineKeyboardButton("✅ تشغيل العجلة", callback_data="wh_toggle_on"))
+    kb.add(types.InlineKeyboardButton("↩️ رجوع لإدارة العجلة", callback_data="adm_wheel"))
     return kb
 
 def register_user(message, inviter=None):
@@ -417,6 +431,10 @@ def handle_callbacks(call):
         return
 
     if data == "btn_wheel_play":
+        if not is_wheel_enabled():
+            bot.answer_callback_query(call.id, "🛑 عجلة الحظ متوقفة مؤقتاً من قِبل الإدارة.", show_alert=True)
+            return
+
         with db_lock:
             cursor.execute("SELECT last_spin FROM wheel_cooldowns WHERE user_id=?", (uid,))
             row = cursor.fetchone()
@@ -740,8 +758,51 @@ def handle_callbacks(call):
     elif data == "wh_settings":
         if not is_admin(uid):
             return
+        status_text = "مفعّلة ✅" if is_wheel_enabled() else "متوقفة 🛑"
         bot.answer_callback_query(call.id)
-        bot.send_message(chat_id, "⚙️ إعدادات العجلة.")
+        bot.send_message(
+            chat_id,
+            f"⚙️ إعدادات عجلة الحظ\n\nالحالة الحالية: {status_text}",
+            reply_markup=wheel_settings_markup()
+        )
+
+    elif data == "wh_toggle_off":
+        if not is_admin(uid):
+            return
+        save_setting("wheel_enabled", "0")
+        bot.answer_callback_query(call.id, "🛑 تم إيقاف تشغيل عجلة الحظ.", show_alert=True)
+        if call.message and call.message.chat:
+            bot.edit_message_text(
+                "⚙️ إعدادات عجلة الحظ\n\nالحالة الحالية: متوقفة 🛑",
+                call.message.chat.id,
+                call.message.message_id,
+                reply_markup=wheel_settings_markup()
+            )
+        else:
+            bot.send_message(
+                chat_id,
+                "⚙️ إعدادات عجلة الحظ\n\nالحالة الحالية: متوقفة 🛑",
+                reply_markup=wheel_settings_markup()
+            )
+
+    elif data == "wh_toggle_on":
+        if not is_admin(uid):
+            return
+        save_setting("wheel_enabled", "1")
+        bot.answer_callback_query(call.id, "✅ تم تشغيل عجلة الحظ.", show_alert=True)
+        if call.message and call.message.chat:
+            bot.edit_message_text(
+                "⚙️ إعدادات عجلة الحظ\n\nالحالة الحالية: مفعّلة ✅",
+                call.message.chat.id,
+                call.message.message_id,
+                reply_markup=wheel_settings_markup()
+            )
+        else:
+            bot.send_message(
+                chat_id,
+                "⚙️ إعدادات عجلة الحظ\n\nالحالة الحالية: مفعّلة ✅",
+                reply_markup=wheel_settings_markup()
+            )
 
     elif data == "wh_limits":
         if not is_admin(uid):
