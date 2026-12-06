@@ -74,9 +74,16 @@ with db_lock:
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS withdraw_methods (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        method_name TEXT UNIQUE
+        method_name TEXT UNIQUE,
+        question TEXT DEFAULT 'أرسل رقم الحساب أو عنوان المحفظة:'
     )
     """)
+
+    # ترقية الجدول بأمان إذا كان موجوداً مسبقاً بدون عمود question
+    cursor.execute("PRAGMA table_info(withdraw_methods)")
+    cols = [c[1] for c in cursor.fetchall()]
+    if "question" not in cols:
+        cursor.execute("ALTER TABLE withdraw_methods ADD COLUMN question TEXT DEFAULT 'أرسل رقم الحساب أو عنوان المحفظة:'")
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS wheel_prizes (
@@ -129,6 +136,7 @@ states = {}
 temp_withdraw_data = {}
 temp_gift_data = {}
 temp_ref_data = {}
+temp_method_data = {}
 
 # ==================================================
 # تسجيل اختصارات الأوامر في تيليجرام (Menu Commands)
@@ -214,6 +222,19 @@ def get_user(user_id):
         cursor.execute("SELECT * FROM users WHERE user_id=?", (user_id,))
         return cursor.fetchone()
 
+def get_withdraw_methods():
+    with db_lock:
+        cursor.execute("SELECT id, method_name, question FROM withdraw_methods ORDER BY id ASC")
+        return cursor.fetchall()
+
+def get_method_question(method_name):
+    with db_lock:
+        cursor.execute("SELECT question FROM withdraw_methods WHERE method_name=?", (method_name,))
+        row = cursor.fetchone()
+    if row and row[0]:
+        return row[0]
+    return "أرسل رقم الحساب أو عنوان المحفظة:"
+
 def check_ban_message(message):
     user = get_user(message.from_user.id)
     if user and user[5] == 1:
@@ -287,8 +308,17 @@ def admin_menu_markup():
     kb.add(types.InlineKeyboardButton("🎡 إدارة عجلة الحظ", callback_data="adm_wheel"))
     kb.add(
         types.InlineKeyboardButton("🏠 الرئيسية", callback_data="adm_main_menu"),
-        types.InlineKeyboardButton("💳 دفع والسحب عبر شام كاش", callback_data="adm_sham_cash")
+        types.InlineKeyboardButton("💳 طرق السحب", callback_data="adm_withdraw_methods")
     )
+    return kb
+
+def withdraw_methods_admin_markup():
+    kb = types.InlineKeyboardMarkup(row_width=1)
+    kb.add(types.InlineKeyboardButton("➕ إضافة طريقة سحب", callback_data="wd_meth_add"))
+    methods = get_withdraw_methods()
+    for m_id, m_name, m_q in methods:
+        kb.add(types.InlineKeyboardButton(f"🗑️ حذف: {m_name}", callback_data=f"wd_meth_del_{m_id}"))
+    kb.add(types.InlineKeyboardButton("↩️ لوحة الإدارة", callback_data="adm_panel"))
     return kb
 
 def wheel_menu_markup():
@@ -525,7 +555,7 @@ def handle_callbacks(call):
         with db_lock:
             cursor.execute("SELECT count FROM daily_withdraw_counts WHERE user_id=? AND withdraw_date=?", (uid, today_str))
             row = cursor.fetchone()
-            cursor.execute("SELECT method_name FROM withdraw_methods")
+            cursor.execute("SELECT method_name FROM withdraw_methods ORDER BY id ASC")
             db_methods = cursor.fetchall()
 
         current_count = row[0] if row else 0
@@ -535,12 +565,12 @@ def handle_callbacks(call):
             bot.answer_callback_query(call.id, f"⚠️ وصلت لسقف السحب اليومي ({daily_limit} عمليات).", show_alert=True)
             return
 
-        methods = [("شام كاش (ShamCash)",), ("سيريتل كاش",)]
-        if db_methods:
-            methods = db_methods
+        if not db_methods:
+            bot.answer_callback_query(call.id, "⚠️ لم يتم إضافة طرق سحب بعد من قِبل الإدارة.", show_alert=True)
+            return
 
         kb = types.InlineKeyboardMarkup(row_width=1)
-        for m in methods:
+        for m in db_methods:
             kb.add(types.InlineKeyboardButton(f"💳 {m[0]}", callback_data=f"withdraw_meth_{m[0]}"))
 
         bot.answer_callback_query(call.id)
@@ -650,7 +680,7 @@ def handle_callbacks(call):
         bot.answer_callback_query(call.id)
         bot.send_message(
             chat_id,
-            "🔥 إعداد مكافأة الإحالات المؤقتة\n\n1️⃣ أرسل الآن **قيمة المكافأة** (أرقام فقط):"
+            "🔥 إعداد مكافأة الإحالات المؤقتة\n\n1️⃣ أرسل الآن قيمة المكافأة (أرقام فقط):"
         )
 
     elif data == "adm_withdraw_req":
@@ -766,11 +796,54 @@ def handle_callbacks(call):
         bot.answer_callback_query(call.id)
         bot.send_message(chat_id, "🎡 إدارة عجلة الحظ:", reply_markup=wheel_menu_markup())
 
-    elif data == "adm_sham_cash":
+    elif data == "adm_withdraw_methods":
         if not is_admin(uid):
             return
+        methods = get_withdraw_methods()
+        msg_text = "💳 طرق السحب الحالية:\n\n"
+        if methods:
+            for idx, (_, m_name, m_q) in enumerate(methods, 1):
+                msg_text += f"{idx}. {m_name}\n   ❓ السؤال: {m_q}\n"
+        else:
+            msg_text += "📭 لا توجد طرق سحب مضافة حالياً.\n"
+        msg_text += "\nاختر إضافة طريقة أو اضغط على طريقة لحذفها:"
         bot.answer_callback_query(call.id)
-        bot.send_message(chat_id, "💳 إعدادات شام كاش.")
+        bot.send_message(chat_id, msg_text, reply_markup=withdraw_methods_admin_markup())
+
+    elif data == "wd_meth_add":
+        if not is_admin(uid):
+            return
+        temp_method_data.pop(uid, None)
+        states[uid] = "admin_wd_meth_name"
+        bot.answer_callback_query(call.id)
+        bot.send_message(chat_id, "➕ أرسل الآن **اسم طريقة السحب** أولاً:")
+
+    elif data.startswith("wd_meth_del_"):
+        if not is_admin(uid):
+            return
+        m_id_str = data.replace("wd_meth_del_", "")
+        if m_id_str.isdigit():
+            with db_lock:
+                cursor.execute("DELETE FROM withdraw_methods WHERE id=?", (int(m_id_str),))
+                db.commit()
+            bot.answer_callback_query(call.id, "🗑️ تم حذف طريقة السحب.", show_alert=True)
+            methods = get_withdraw_methods()
+            msg_text = "💳 طرق السحب الحالية:\n\n"
+            if methods:
+                for idx, (_, m_name, m_q) in enumerate(methods, 1):
+                    msg_text += f"{idx}. {m_name}\n   ❓ السؤال: {m_q}\n"
+            else:
+                msg_text += "📭 لا توجد طرق سحب مضافة حالياً.\n"
+            msg_text += "\nاختر إضافة طريقة أو اضغط على طريقة لحذفها:"
+            if call.message and call.message.chat:
+                bot.edit_message_text(
+                    msg_text,
+                    call.message.chat.id,
+                    call.message.message_id,
+                    reply_markup=withdraw_methods_admin_markup()
+                )
+            else:
+                bot.send_message(chat_id, msg_text, reply_markup=withdraw_methods_admin_markup())
 
     elif data == "wh_settings":
         if not is_admin(uid):
@@ -887,6 +960,7 @@ def handle_text(message):
         temp_withdraw_data.pop(uid, None)
         temp_gift_data.pop(uid, None)
         temp_ref_data.pop(uid, None)
+        temp_method_data.pop(uid, None)
         bot.reply_to(message, "تم إلغاء العملية.")
         return
 
@@ -894,6 +968,49 @@ def handle_text(message):
         return
 
     state = states.get(uid)
+
+    if state == "admin_wd_meth_name":
+        if not is_admin(uid):
+            states.pop(uid, None)
+            return
+        if not text:
+            bot.reply_to(message, "❌ يرجى إرسال اسم صحيح لطريقة السحب:")
+            return
+        temp_method_data[uid] = {"name": text}
+        states[uid] = "admin_wd_meth_question"
+        bot.reply_to(
+            message,
+            f"✅ تم حفظ الاسم: {text}\n\n❓ أرسل الآن **السؤال الثاني** الذي سيظهر للمستخدم عند اختيار هذه الطريقة:"
+        )
+        return
+
+    if state == "admin_wd_meth_question":
+        if not is_admin(uid):
+            states.pop(uid, None)
+            return
+        info = temp_method_data.get(uid)
+        if not info:
+            states.pop(uid, None)
+            bot.reply_to(message, "❌ حدث خطأ، أعد المحاولة من قسم طرق السحب.")
+            return
+        if not text:
+            bot.reply_to(message, "❌ يرجى إرسال نص السؤال:")
+            return
+        m_name = info["name"]
+        with db_lock:
+            cursor.execute(
+                "INSERT OR REPLACE INTO withdraw_methods (method_name, question) VALUES (?, ?)",
+                (m_name, text)
+            )
+            db.commit()
+        states.pop(uid, None)
+        temp_method_data.pop(uid, None)
+        bot.reply_to(
+            message,
+            f"✅ تمت إضافة طريقة السحب بنجاح!\n\n💳 الطريقة: {m_name}\n❓ السؤال: {text}",
+            reply_markup=withdraw_methods_admin_markup()
+        )
+        return
 
     if state == "admin_temp_ref_value":
         if not is_admin(uid):
@@ -908,7 +1025,7 @@ def handle_text(message):
             states[uid] = "admin_temp_ref_minutes"
             bot.reply_to(
                 message,
-                f"✅ تم تحديد القيمة: {val} نقطة.\n\n2️⃣ أرسل الآن **الوقت بالدقائق** (أرقام فقط):"
+                f"✅ تم تحديد القيمة: {val} نقطة.\n\n2️⃣ أرسل الآن الوقت بالدقائق (أرقام فقط):"
             )
         except ValueError:
             bot.reply_to(message, "❌ يرجى إرسال أرقام صحيحة فقط للقيمة:")
@@ -1048,7 +1165,8 @@ def handle_text(message):
 
             temp_withdraw_data[uid] = {"method": meth, "amount": amount}
             states[uid] = f"withdraw_address_{meth}"
-            bot.reply_to(message, f"✅ المبلغ المطلوب: {amount} نقطة.\n\n📝 الآن أرسل رقم الحساب أو عنوان المحفظة:")
+            question_text = get_method_question(meth)
+            bot.reply_to(message, f"✅ المبلغ المطلوب: {amount} نقطة.\n\n📝 {question_text}")
         except ValueError:
             bot.reply_to(message, "❌ أرسل أرقاماً صحيحة فقط:")
         return
