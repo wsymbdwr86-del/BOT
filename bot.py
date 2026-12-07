@@ -1,10 +1,12 @@
 import os
 import re
+import json
 import sqlite3
 import random
 import time
 import threading
 from datetime import date, datetime, timedelta
+from flask import Flask, request, jsonify, render_template_string
 import telebot
 from telebot import types
 
@@ -13,9 +15,10 @@ from telebot import types
 # ==================================================
 TOKEN = os.getenv(
     "BOT_TOKEN",
-     "9150977740:AA1viE8MebRo_dhfUOAr2fZtCEppM_1SYs"
+    "9277859080:AAGpikyclHz3RklmNh3GkcdWwI19oux2b8c"
 )
 OWNER_ID = 7110803688
+WEBAPP_URL = os.getenv("WEBAPP_URL", "https://YOUR-DOMAIN/wheel")
 
 WITHDRAW_CHANNEL = "@dhhdhdhshhshc"
 BALANCE_CHANNEL = "@dhbsbsbsjsjj"
@@ -250,12 +253,233 @@ def check_ban_callback(call):
     return False
 
 # ==================================================
+# تطبيق الويب لعجلة الحظ (Flask Web App)
+# ==================================================
+app = Flask(__name__)
+
+WHEEL_HTML = """
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🎡 عجلة الحظ</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body {
+      margin: 0;
+      font-family: Tahoma, Arial, sans-serif;
+      background: #0f172a;
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      gap: 20px;
+    }
+    .wheel-box {
+      position: relative;
+      width: 290px;
+      height: 290px;
+    }
+    .pointer {
+      position: absolute;
+      top: -14px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 0;
+      height: 0;
+      border-left: 14px solid transparent;
+      border-right: 14px solid transparent;
+      border-top: 26px solid #facc15;
+      z-index: 10;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      box-shadow: 0 0 25px rgba(56, 189, 248, 0.35);
+      transition: transform 4s cubic-bezier(0.17, 0.67, 0.12, 0.99);
+    }
+    button {
+      background: linear-gradient(135deg, #2563eb, #06b6d4);
+      color: #fff;
+      border: none;
+      padding: 14px 32px;
+      font-size: 17px;
+      font-weight: bold;
+      border-radius: 12px;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    #result {
+      font-size: 18px;
+      min-height: 28px;
+      color: #38bdf8;
+      text-align: center;
+      padding: 0 12px;
+    }
+  </style>
+</head>
+<body>
+  <h2>🎡 عجلة الحظ</h2>
+  <div class="wheel-box">
+    <div class="pointer"></div>
+    <canvas id="wheel" width="500" height="500"></canvas>
+  </div>
+  <button id="spinBtn" onclick="spinWheel()">تدوير العجلة 🎯</button>
+  <div id="result"></div>
+
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+    if (tg) tg.expand();
+
+    const prizes = {{ prizes_json | safe }};
+    const colors = ["#1d4ed8", "#0284c7", "#0d9488", "#7c3aed", "#db2777", "#d97706"];
+    const canvas = document.getElementById("wheel");
+    const ctx = canvas.getContext("2d");
+    let currentAngle = 0;
+
+    function drawWheel() {
+      const list = prizes.length ? prizes : ["10 نقاط", "20 نقطة", "50 نقطة", "حظ أوفر"];
+      const sliceAngle = (2 * Math.PI) / list.length;
+      const cx = canvas.width / 2;
+      const cy = canvas.height / 2;
+      const r = canvas.width / 2 - 6;
+
+      list.forEach((label, i) => {
+        const start = i * sliceAngle;
+        const end = start + sliceAngle;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, r, start, end);
+        ctx.fillStyle = colors[i % colors.length];
+        ctx.fill();
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(start + sliceAngle / 2);
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 20px Tahoma";
+        ctx.fillText(String(label), r - 18, 7);
+        ctx.restore();
+      });
+    }
+
+    drawWheel();
+
+    async function spinWheel() {
+      const btn = document.getElementById("spinBtn");
+      const resBox = document.getElementById("result");
+      btn.disabled = true;
+      resBox.textContent = "⏳ جاري التدوير...";
+
+      const urlParams = new URLSearchParams(window.location.search);
+      const userId = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id)
+        || urlParams.get("user_id");
+
+      try {
+        const resp = await fetch("/api/wheel/spin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user_id: userId })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          resBox.textContent = data.error || "تعذر التدوير حالياً";
+          btn.disabled = false;
+          return;
+        }
+
+        const extraDeg = 360 * 5 + Math.floor(Math.random() * 360);
+        currentAngle += extraDeg;
+        canvas.style.transform = `rotate(${currentAngle}deg)`;
+
+        setTimeout(() => {
+          resBox.textContent = `🎉 مبروك! ربحت: ${data.prize} (+${data.points} نقطة)`;
+          btn.disabled = false;
+        }, 4100);
+      } catch (err) {
+        resBox.textContent = "❌ خطأ في الاتصال بالسيرفر";
+        btn.disabled = false;
+      }
+    }
+  </script>
+</body>
+</html>
+"""
+
+@app.route("/wheel")
+def wheel_page():
+    with db_lock:
+        cursor.execute("SELECT prize_name FROM wheel_prizes ORDER BY id ASC")
+        rows = [r[0] for r in cursor.fetchall()]
+    return render_template_string(WHEEL_HTML, prizes_json=json.dumps(rows, ensure_ascii=False))
+
+@app.route("/api/wheel/spin", methods=["POST"])
+def api_wheel_spin():
+    if not is_wheel_enabled():
+        return jsonify({"ok": False, "error": "🛑 عجلة الحظ متوقفة مؤقتاً."}), 403
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        uid = int(payload.get("user_id"))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "❌ معرّف المستخدم غير صالح."}), 400
+
+    user = get_user(uid)
+    if not user:
+        return jsonify({"ok": False, "error": "❌ المستخدم غير مسجل في البوت."}), 404
+    if user[5] == 1:
+        return jsonify({"ok": False, "error": "🚫 الحساب محظور."}), 403
+
+    with db_lock:
+        cursor.execute("SELECT last_spin FROM wheel_cooldowns WHERE user_id=?", (uid,))
+        row = cursor.fetchone()
+        if row:
+            last_time = datetime.fromisoformat(row[0])
+            if datetime.now() - last_time < timedelta(hours=24):
+                rem = timedelta(hours=24) - (datetime.now() - last_time)
+                hrs = int(rem.total_seconds() // 3600)
+                mins = int((rem.total_seconds() % 3600) // 60)
+                return jsonify({"ok": False, "error": f"⏳ انتظر {hrs} ساعة و {mins} دقيقة."}), 429
+
+        cursor.execute("SELECT prize_name FROM wheel_prizes")
+        prizes = [r[0] for r in cursor.fetchall()]
+        if not prizes:
+            return jsonify({"ok": False, "error": "⚠️ لا توجد جوائز مضافة حالياً."}), 400
+
+        won_prize = random.choice(prizes)
+        nums = re.findall(r"\d+", won_prize)
+        points_won = int(nums[0]) if nums else 10
+
+        cursor.execute("UPDATE users SET balance=balance+?, spins=spins+1 WHERE user_id=?", (points_won, uid))
+        cursor.execute("INSERT OR REPLACE INTO wheel_cooldowns (user_id, last_spin) VALUES (?, ?)", (uid, datetime.now().isoformat()))
+        db.commit()
+
+    return jsonify({"ok": True, "prize": won_prize, "points": points_won})
+
+def run_web():
+    port = int(os.getenv("PORT", "5000"))
+    app.run(host="0.0.0.0", port=port, use_reloader=False)
+
+threading.Thread(target=run_web, daemon=True).start()
+
+# ==================================================
 # واجهة المستخدم الأساسية
 # ==================================================
 def main_menu_markup():
     kb = types.InlineKeyboardMarkup(row_width=2)
     kb.add(
-        types.InlineKeyboardButton("🎡 عجلة الحظ", callback_data="btn_wheel_play"),
+        types.InlineKeyboardButton("🎡 عجلة الحظ", web_app=types.WebAppInfo(url=WEBAPP_URL)),
         types.InlineKeyboardButton("💰 رصيدي", callback_data="btn_balance")
     )
     kb.add(
@@ -476,56 +700,6 @@ def handle_callbacks(call):
             bot.answer_callback_query(call.id, "❌ تم رفض الطلب وإعادة الرصيد.")
         except Exception as e:
             bot.answer_callback_query(call.id, f"خطأ: {e}", show_alert=True)
-        return
-
-    if data == "btn_wheel_play":
-        if not is_wheel_enabled():
-            bot.answer_callback_query(call.id, "🛑 عجلة الحظ متوقفة مؤقتاً من قِبل الإدارة.", show_alert=True)
-            return
-
-        with db_lock:
-            cursor.execute("SELECT last_spin FROM wheel_cooldowns WHERE user_id=?", (uid,))
-            row = cursor.fetchone()
-
-        if row:
-            last_time = datetime.fromisoformat(row[0])
-            if datetime.now() - last_time < timedelta(hours=24):
-                remaining = timedelta(hours=24) - (datetime.now() - last_time)
-                hours = int(remaining.total_seconds() // 3600)
-                minutes = int((remaining.total_seconds() % 3600) // 60)
-                bot.answer_callback_query(
-                    call.id,
-                    f"⏳ لقد لعبت عجلة الحظ مؤخراً! يرجى الانتظار {hours} ساعة و {minutes} دقيقة.",
-                    show_alert=True
-                )
-                return
-
-        with db_lock:
-            cursor.execute("SELECT id, prize_name FROM wheel_prizes")
-            prizes = cursor.fetchall()
-
-        if not prizes:
-            bot.answer_callback_query(call.id, "⚠️ عذراً، لم يقم المشرف بإضافة جوائز لعجلة الحظ بعد!", show_alert=True)
-            return
-
-        won_prize = random.choice(prizes)
-        prize_text = won_prize[1]
-
-        numbers = re.findall(r"\d+", prize_text)
-        points_won = int(numbers[0]) if numbers else 10
-
-        with db_lock:
-            cursor.execute("UPDATE users SET balance=balance+?, spins=spins+1 WHERE user_id=?", (points_won, uid))
-            cursor.execute("INSERT OR REPLACE INTO wheel_cooldowns (user_id, last_spin) VALUES (?, ?)", (uid, datetime.now().isoformat()))
-            db.commit()
-
-        bot.answer_callback_query(call.id, f"🎁 مبروك! ربحت: {prize_text}", show_alert=True)
-        bot.send_message(
-            chat_id,
-            f"🎡 نتيجة تدوير عجلة الحظ:\n\n"
-            f"🎉 مبروك يا مبدع! ربحت معنا: {prize_text}\n"
-            f"💰 تمت إضافة الجائزة إلى رصيدك بنجاح!"
-        )
         return
 
     if data == "btn_ref":
@@ -1175,136 +1349,50 @@ def handle_text(message):
         data = temp_withdraw_data.get(uid)
         if not data:
             states.pop(uid, None)
-            bot.reply_to(message, "حدث خطأ، حاول مجدداً.")
+            bot.reply_to(message, "❌ حدث خطأ، يرجى إعادة بدء طلب السحب.")
             return
-
         meth = data["method"]
         amount = data["amount"]
         address = text
+        user = get_user(uid)
+        if not user or user[2] < amount:
+            states.pop(uid, None)
+            temp_withdraw_data.pop(uid, None)
+            bot.reply_to(message, "❌ رصيدك غير كافٍ لإتمام السحب.")
+            return
 
+        today_str = date.today().isoformat()
         with db_lock:
             cursor.execute("UPDATE users SET balance=balance-? WHERE user_id=?", (amount, uid))
-            today_str = date.today().isoformat()
             cursor.execute("""
                 INSERT INTO daily_withdraw_counts (user_id, withdraw_date, count)
                 VALUES (?, ?, 1)
-                ON CONFLICT(user_id, withdraw_date)
-                DO UPDATE SET count = count + 1
+                ON CONFLICT(user_id, withdraw_date) DO UPDATE SET count = count + 1
             """, (uid, today_str))
             db.commit()
 
-        kb_wd = types.InlineKeyboardMarkup(row_width=2)
-        kb_wd.add(
-            types.InlineKeyboardButton("✅ قبول", callback_data=f"approve_wd_{uid}"),
-            types.InlineKeyboardButton("❌ رفض", callback_data=f"reject_wd_{uid}_{amount}")
-        )
+        states.pop(uid, None)
+        temp_withdraw_data.pop(uid, None)
 
         uname = f"@{message.from_user.username}" if message.from_user.username else "لا يوجد"
-        bot.send_message(
-            WITHDRAW_CHANNEL,
-            f"📥 طلب سحب جديد:\n\n"
+        wd_text = (
+            f"💸 طلب سحب جديد:\n\n"
             f"👤 المستخدم: {uname} (ID: {uid})\n"
             f"💳 الطريقة: {meth}\n"
             f"💰 المبلغ: {amount} نقطة\n"
-            f"📍 الحساب: {address}",
-            reply_markup=kb_wd
+            f"📌 العنوان / الحساب: {address}"
         )
-
-        states.pop(uid, None)
-        temp_withdraw_data.pop(uid, None)
-        bot.reply_to(message, "✅ تم إرسال طلب السحب بنجاح للإدارة!")
-        return
-
-    if state == "admin_set_min_w":
-        try:
-            val = int(text)
-            save_setting("min_withdraw", str(val))
-            states.pop(uid, None)
-            bot.reply_to(message, f"✅ تم تحديث الحد الأدنى إلى: {val}")
-        except ValueError:
-            bot.reply_to(message, "❌ أرسل رقماً صحيحاً.")
-        return
-
-    if state == "admin_set_daily_limit":
-        try:
-            val = int(text)
-            save_setting("daily_withdraw_limit", str(val))
-            states.pop(uid, None)
-            bot.reply_to(message, f"✅ تم تحديث سقف السحب اليومي إلى: {val}")
-        except ValueError:
-            bot.reply_to(message, "❌ أرسل رقماً صحيحاً.")
-        return
-
-    if state == "user_support":
-        kb_sup = types.InlineKeyboardMarkup()
-        kb_sup.add(types.InlineKeyboardButton("💬 رد على المستخدم", callback_data=f"reply_user_{uid}"))
-
-        uname = f"@{message.from_user.username}" if message.from_user.username else "لا يوجد"
-        bot.send_message(
-            SUPPORT_CHANNEL,
-            f"📞 رسالة دعم جديدة:\n\n"
-            f"👤 المرسل: {uname} (ID: {uid})\n"
-            f"💬 الرسالة: {text}",
-            reply_markup=kb_sup
+        kb_wd = types.InlineKeyboardMarkup(row_width=2)
+        kb_wd.add(
+            types.InlineKeyboardButton("✅ قبول", callback_data=f"approve_wd_{uid}"),
+            types.InlineKeyboardButton("❌ رفض وإعادة الرصيد", callback_data=f"reject_wd_{uid}_{amount}")
         )
-        states.pop(uid, None)
-        bot.reply_to(message, "✅ تم إرسال رسالتك لفريق الدعم بنجاح.")
-        return
-
-    if state == "admin_wheel_prize":
         try:
-            p_name, p_prob = text.split()
-            with db_lock:
-                cursor.execute("INSERT INTO wheel_prizes (prize_name, probability) VALUES (?, ?)", (p_name, float(p_prob)))
-                db.commit()
-            states.pop(uid, None)
-            bot.reply_to(message, f"🎁 تمت إضافة الجائزة ({p_name}) بنجاح!")
-        except ValueError:
-            bot.reply_to(message, "❌ صيغة خطأ. مثال: 50نقطة 1.5")
-        return
+            bot.send_message(WITHDRAW_CHANNEL, wd_text, reply_markup=kb_wd)
+        except Exception as e:
+            print(f"Error sending withdraw request to channel: {e}")
 
-    if state == "admin_points":
-        try:
-            target, amount = map(int, text.split())
-            with db_lock:
-                cursor.execute("UPDATE users SET balance=balance+? WHERE user_id=?", (amount, target))
-                db.commit()
-            states.pop(uid, None)
-            bot.reply_to(message, "✅ تمت إضافة الرصيد بنجاح.")
-        except ValueError:
-            bot.reply_to(message, "❌ صيغة خاطئة.")
-        return
-
-    if state == "admin_sub_points":
-        try:
-            target, amount = map(int, text.split())
-            with db_lock:
-                cursor.execute("UPDATE users SET balance=MAX(0, balance-?) WHERE user_id=?", (amount, target))
-                db.commit()
-            states.pop(uid, None)
-            bot.reply_to(message, "✅ تم خصم الرصيد بنجاح.")
-        except ValueError:
-            bot.reply_to(message, "❌ صيغة خاطئة.")
-        return
-
-    if state == "admin_ref":
-        try:
-            amount = int(text)
-            save_setting("ref_reward", str(amount))
-            states.pop(uid, None)
-            bot.reply_to(message, f"✅ تم تحديث مكافأة الإحالة إلى {amount} نقطة.")
-        except ValueError:
-            bot.reply_to(message, "❌ أرسل رقماً صحيحاً.")
-        return
-
-    if state == "admin_daily_val":
-        try:
-            amount = int(text)
-            save_setting("daily_gift_val", str(amount))
-            states.pop(uid, None)
-            bot.reply_to(message, f"✅ تم تحديد قيمة الهدية اليومية بـ {amount} نقطة.")
-        except ValueError:
-            bot.reply_to(message, "❌ أرسل رقماً صحيحاً.")
+        bot.reply_to(message, "✅ تم إرسال طلب السحب بنجاح وسيتم مراجعته قريباً.")
         return
 
     if state == "user_gift":
@@ -1312,50 +1400,136 @@ def handle_text(message):
         with db_lock:
             cursor.execute("SELECT amount, max_uses, used_count FROM gifts WHERE code=?", (code,))
             gift = cursor.fetchone()
-
-        if not gift:
-            bot.reply_to(message, "❌ الكود غير صحيح.")
-            return
-
-        amount, max_uses, used_count = gift
-
-        if used_count >= max_uses:
-            bot.reply_to(message, "❌ عذراً، لقد استنفد هذا الكود الحد الأقصى لعدد المستخدمين!")
-            return
-
-        with db_lock:
+            if not gift:
+                bot.reply_to(message, "❌ كود الهدية غير صحيح.")
+                states.pop(uid, None)
+                return
+            amount, max_uses, used_count = gift
+            if used_count >= max_uses:
+                bot.reply_to(message, "❌ تم استهلاك هذا الكود بالكامل.")
+                states.pop(uid, None)
+                return
             cursor.execute("SELECT 1 FROM gift_usages WHERE user_id=? AND code=?", (uid, code))
             if cursor.fetchone():
-                bot.reply_to(message, "❌ لقد قمت باستخدام هذا الكود مسبقاً ولا يمكنك استخدامه مرة أخرى.")
+                bot.reply_to(message, "❌ لقد استخدمت هذا الكود مسبقاً.")
+                states.pop(uid, None)
                 return
 
+            if not get_user(uid):
+                cursor.execute("INSERT INTO users (user_id, username) VALUES (?, ?)", (uid, message.from_user.username or ""))
             cursor.execute("INSERT INTO gift_usages (user_id, code) VALUES (?, ?)", (uid, code))
             cursor.execute("UPDATE gifts SET used_count = used_count + 1 WHERE code=?", (code,))
             cursor.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (amount, uid))
             db.commit()
 
-        try:
-            uname = f"@{message.from_user.username}" if message.from_user.username else "لا يوجد"
-            bot.send_message(
-                BALANCE_CHANNEL,
-                f"🎟️ استخدام كود هدية جديد:\n\n"
-                f"👤 المستخدم: {uname} (ID: {uid})\n"
-                f"🔑 الكود: {code}\n"
-                f"💰 القيمة: {amount} نقطة\n"
-                f"📊 الاستخدامات الكلية: {used_count + 1}/{max_uses}"
-            )
-        except Exception as e:
-            print(f"Error sending gift usage notice: {e}")
-
         states.pop(uid, None)
-        bot.reply_to(message, f"🎉 تم استبدال الكود بنجاح! حصلت على {amount} نقطة.")
+        bot.reply_to(message, f"🎉 مبروك! تم إضافة {amount} نقطة إلى رصيدك.")
         return
 
-    bot.send_message(message.chat.id, "اختر الخدمة من القائمة أدناه 👇", reply_markup=main_menu_markup())
+    if state == "user_support":
+        uname = f"@{message.from_user.username}" if message.from_user.username else "لا يوجد"
+        kb_sup = types.InlineKeyboardMarkup()
+        kb_sup.add(types.InlineKeyboardButton("💬 رد على المستخدم", callback_data=f"reply_user_{uid}"))
+        try:
+            bot.send_message(
+                SUPPORT_CHANNEL,
+                f"📩 رسالة دعم فني جديدة:\n\n👤 المستخدم: {uname} (ID: {uid})\n📝 الرسالة:\n{text}",
+                reply_markup=kb_sup
+            )
+            states.pop(uid, None)
+            bot.reply_to(message, "✅ تم إرسال رسالتك إلى الدعم الفني بنجاح.")
+        except Exception as e:
+            bot.reply_to(message, f"❌ تعذر إرسال الرسالة: {e}")
+        return
+
+    if state == "admin_ref" and is_owner(uid):
+        try:
+            val = int(text)
+            save_setting("ref_reward", val)
+            states.pop(uid, None)
+            bot.reply_to(message, f"✅ تم تحديث مكافأة الإحالات إلى {val} نقطة.")
+        except ValueError:
+            bot.reply_to(message, "❌ أرسل رقماً صحيحاً.")
+        return
+
+    if state == "admin_set_min_w" and is_admin(uid):
+        try:
+            val = int(text)
+            save_setting("min_withdraw", val)
+            states.pop(uid, None)
+            bot.reply_to(message, f"✅ تم تحديث الحد الأدنى للسحب إلى {val} نقطة.")
+        except ValueError:
+            bot.reply_to(message, "❌ أرسل رقماً صحيحاً.")
+        return
+
+    if state == "admin_set_daily_limit" and is_admin(uid):
+        try:
+            val = int(text)
+            save_setting("daily_withdraw_limit", val)
+            states.pop(uid, None)
+            bot.reply_to(message, f"✅ تم تحديث سقف السحب اليومي إلى {val}.")
+        except ValueError:
+            bot.reply_to(message, "❌ أرسل رقماً صحيحاً.")
+        return
+
+    if state == "admin_points" and is_admin(uid):
+        try:
+            parts = text.split()
+            target_id, pts = int(parts[0]), int(parts[1])
+            with db_lock:
+                cursor.execute("UPDATE users SET balance = balance + ? WHERE user_id=?", (pts, target_id))
+                db.commit()
+            states.pop(uid, None)
+            bot.reply_to(message, f"✅ تم إضافة {pts} نقطة للمستخدم {target_id}.")
+        except Exception:
+            bot.reply_to(message, "❌ صيغة غير صحيحة. مثال: 123456789 50")
+        return
+
+    if state == "admin_sub_points" and is_admin(uid):
+        try:
+            parts = text.split()
+            target_id, pts = int(parts[0]), int(parts[1])
+            with db_lock:
+                cursor.execute("UPDATE users SET balance = balance - ? WHERE user_id=?", (pts, target_id))
+                db.commit()
+            states.pop(uid, None)
+            bot.reply_to(message, f"✅ تم خصم {pts} نقطة من المستخدم {target_id}.")
+        except Exception:
+            bot.reply_to(message, "❌ صيغة غير صحيحة. مثال: 123456789 20")
+        return
+
+    if state == "admin_daily_val" and is_admin(uid):
+        try:
+            val = int(text)
+            save_setting("daily_gift_val", val)
+            states.pop(uid, None)
+            bot.reply_to(message, f"✅ تم تحديث قيمة الهدية اليومية إلى {val} نقطة.")
+        except ValueError:
+            bot.reply_to(message, "❌ أرسل رقماً صحيحاً.")
+        return
+
+    if state == "admin_wheel_prize" and is_admin(uid):
+        try:
+            parts = text.rsplit(" ", 1)
+            p_name = parts[0].strip()
+            prob = float(parts[1])
+            with db_lock:
+                cursor.execute("INSERT INTO wheel_prizes (prize_name, probability) VALUES (?, ?)", (p_name, prob))
+                db.commit()
+            states.pop(uid, None)
+            bot.reply_to(message, f"✅ تمت إضافة الجائزة: {p_name} ({prob}%)")
+        except Exception:
+            bot.reply_to(message, "❌ صيغة غير صحيحة. مثال: 50نقطة 1.5")
+        return
 
 # ==================================================
-# تشغيل البوت
+# حلقة التشغيل الرئيسية (Polling)
 # ==================================================
-print("🤖 Bot is starting successfully...")
-bot.remove_webhook()
-bot.infinity_polling(skip_pending=True)
+if __name__ == "__main__":
+    print("Bot and Flask WebApp are starting...")
+    while True:
+        try:
+            bot.infinity_polling(skip_pending=True, timeout=20, long_polling_timeout=20)
+        except Exception as e:
+            print(f"Polling error: {e}")
+            time.sleep(5)
