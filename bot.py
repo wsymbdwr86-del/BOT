@@ -6,7 +6,6 @@ import random
 import time
 import threading
 from datetime import date, datetime, timedelta
-from flask import Flask, request, jsonify, render_template_string
 import telebot
 from telebot import types
 
@@ -18,7 +17,6 @@ TOKEN = os.getenv(
     "9277859080:AAGpikyclHz3RklmNh3GkcdWwI19oux2b8c"
 )
 OWNER_ID = 7110803688
-WEBAPP_URL = os.getenv("WEBAPP_URL", "https://YOUR-DOMAIN/wheel")
 
 WITHDRAW_CHANNEL = "@dhhdhdhshhshc"
 BALANCE_CHANNEL = "@dhbsbsbsjsjj"
@@ -253,233 +251,12 @@ def check_ban_callback(call):
     return False
 
 # ==================================================
-# تطبيق الويب لعجلة الحظ (Flask Web App)
-# ==================================================
-app = Flask(__name__)
-
-WHEEL_HTML = """
-<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>🎡 عجلة الحظ</title>
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <style>
-    body {
-      margin: 0;
-      font-family: Tahoma, Arial, sans-serif;
-      background: #0f172a;
-      color: #fff;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-height: 100vh;
-      gap: 20px;
-    }
-    .wheel-box {
-      position: relative;
-      width: 290px;
-      height: 290px;
-    }
-    .pointer {
-      position: absolute;
-      top: -14px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 0;
-      height: 0;
-      border-left: 14px solid transparent;
-      border-right: 14px solid transparent;
-      border-top: 26px solid #facc15;
-      z-index: 10;
-    }
-    canvas {
-      width: 100%;
-      height: 100%;
-      border-radius: 50%;
-      box-shadow: 0 0 25px rgba(56, 189, 248, 0.35);
-      transition: transform 4s cubic-bezier(0.17, 0.67, 0.12, 0.99);
-    }
-    button {
-      background: linear-gradient(135deg, #2563eb, #06b6d4);
-      color: #fff;
-      border: none;
-      padding: 14px 32px;
-      font-size: 17px;
-      font-weight: bold;
-      border-radius: 12px;
-      cursor: pointer;
-    }
-    button:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-    #result {
-      font-size: 18px;
-      min-height: 28px;
-      color: #38bdf8;
-      text-align: center;
-      padding: 0 12px;
-    }
-  </style>
-</head>
-<body>
-  <h2>🎡 عجلة الحظ</h2>
-  <div class="wheel-box">
-    <div class="pointer"></div>
-    <canvas id="wheel" width="500" height="500"></canvas>
-  </div>
-  <button id="spinBtn" onclick="spinWheel()">تدوير العجلة 🎯</button>
-  <div id="result"></div>
-
-  <script>
-    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
-    if (tg) tg.expand();
-
-    const prizes = {{ prizes_json | safe }};
-    const colors = ["#1d4ed8", "#0284c7", "#0d9488", "#7c3aed", "#db2777", "#d97706"];
-    const canvas = document.getElementById("wheel");
-    const ctx = canvas.getContext("2d");
-    let currentAngle = 0;
-
-    function drawWheel() {
-      const list = prizes.length ? prizes : ["10 نقاط", "20 نقطة", "50 نقطة", "حظ أوفر"];
-      const sliceAngle = (2 * Math.PI) / list.length;
-      const cx = canvas.width / 2;
-      const cy = canvas.height / 2;
-      const r = canvas.width / 2 - 6;
-
-      list.forEach((label, i) => {
-        const start = i * sliceAngle;
-        const end = start + sliceAngle;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.arc(cx, cy, r, start, end);
-        ctx.fillStyle = colors[i % colors.length];
-        ctx.fill();
-        ctx.strokeStyle = "#0f172a";
-        ctx.lineWidth = 3;
-        ctx.stroke();
-
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(start + sliceAngle / 2);
-        ctx.textAlign = "right";
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 20px Tahoma";
-        ctx.fillText(String(label), r - 18, 7);
-        ctx.restore();
-      });
-    }
-
-    drawWheel();
-
-    async function spinWheel() {
-      const btn = document.getElementById("spinBtn");
-      const resBox = document.getElementById("result");
-      btn.disabled = true;
-      resBox.textContent = "⏳ جاري التدوير...";
-
-      const urlParams = new URLSearchParams(window.location.search);
-      const userId = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id)
-        || urlParams.get("user_id");
-
-      try {
-        const resp = await fetch("/api/wheel/spin", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ user_id: userId })
-        });
-        const data = await resp.json();
-        if (!resp.ok || !data.ok) {
-          resBox.textContent = data.error || "تعذر التدوير حالياً";
-          btn.disabled = false;
-          return;
-        }
-
-        const extraDeg = 360 * 5 + Math.floor(Math.random() * 360);
-        currentAngle += extraDeg;
-        canvas.style.transform = `rotate(${currentAngle}deg)`;
-
-        setTimeout(() => {
-          resBox.textContent = `🎉 مبروك! ربحت: ${data.prize} (+${data.points} نقطة)`;
-          btn.disabled = false;
-        }, 4100);
-      } catch (err) {
-        resBox.textContent = "❌ خطأ في الاتصال بالسيرفر";
-        btn.disabled = false;
-      }
-    }
-  </script>
-</body>
-</html>
-"""
-
-@app.route("/wheel")
-def wheel_page():
-    with db_lock:
-        cursor.execute("SELECT prize_name FROM wheel_prizes ORDER BY id ASC")
-        rows = [r[0] for r in cursor.fetchall()]
-    return render_template_string(WHEEL_HTML, prizes_json=json.dumps(rows, ensure_ascii=False))
-
-@app.route("/api/wheel/spin", methods=["POST"])
-def api_wheel_spin():
-    if not is_wheel_enabled():
-        return jsonify({"ok": False, "error": "🛑 عجلة الحظ متوقفة مؤقتاً."}), 403
-
-    payload = request.get_json(silent=True) or {}
-    try:
-        uid = int(payload.get("user_id"))
-    except (TypeError, ValueError):
-        return jsonify({"ok": False, "error": "❌ معرّف المستخدم غير صالح."}), 400
-
-    user = get_user(uid)
-    if not user:
-        return jsonify({"ok": False, "error": "❌ المستخدم غير مسجل في البوت."}), 404
-    if user[5] == 1:
-        return jsonify({"ok": False, "error": "🚫 الحساب محظور."}), 403
-
-    with db_lock:
-        cursor.execute("SELECT last_spin FROM wheel_cooldowns WHERE user_id=?", (uid,))
-        row = cursor.fetchone()
-        if row:
-            last_time = datetime.fromisoformat(row[0])
-            if datetime.now() - last_time < timedelta(hours=24):
-                rem = timedelta(hours=24) - (datetime.now() - last_time)
-                hrs = int(rem.total_seconds() // 3600)
-                mins = int((rem.total_seconds() % 3600) // 60)
-                return jsonify({"ok": False, "error": f"⏳ انتظر {hrs} ساعة و {mins} دقيقة."}), 429
-
-        cursor.execute("SELECT prize_name FROM wheel_prizes")
-        prizes = [r[0] for r in cursor.fetchall()]
-        if not prizes:
-            return jsonify({"ok": False, "error": "⚠️ لا توجد جوائز مضافة حالياً."}), 400
-
-        won_prize = random.choice(prizes)
-        nums = re.findall(r"\d+", won_prize)
-        points_won = int(nums[0]) if nums else 10
-
-        cursor.execute("UPDATE users SET balance=balance+?, spins=spins+1 WHERE user_id=?", (points_won, uid))
-        cursor.execute("INSERT OR REPLACE INTO wheel_cooldowns (user_id, last_spin) VALUES (?, ?)", (uid, datetime.now().isoformat()))
-        db.commit()
-
-    return jsonify({"ok": True, "prize": won_prize, "points": points_won})
-
-def run_web():
-    port = int(os.getenv("PORT", "5000"))
-    app.run(host="0.0.0.0", port=port, use_reloader=False)
-
-threading.Thread(target=run_web, daemon=True).start()
-
-# ==================================================
 # واجهة المستخدم الأساسية
 # ==================================================
 def main_menu_markup():
     kb = types.InlineKeyboardMarkup(row_width=2)
     kb.add(
-        types.InlineKeyboardButton("🎡 عجلة الحظ", web_app=types.WebAppInfo(url=WEBAPP_URL)),
+        types.InlineKeyboardButton("🎡 عجلة الحظ", callback_data="btn_wheel"),
         types.InlineKeyboardButton("💰 رصيدي", callback_data="btn_balance")
     )
     kb.add(
@@ -649,6 +426,54 @@ def handle_callbacks(call):
         return
 
     data = call.data or ""
+
+    if data == "btn_wheel":
+        if not is_wheel_enabled():
+            bot.answer_callback_query(call.id, "🛑 عجلة الحظ متوقفة مؤقتاً.", show_alert=True)
+            return
+
+        user = get_user(uid)
+        if not user:
+            register_user(call.message or call)
+            user = get_user(uid)
+
+        with db_lock:
+            cursor.execute("SELECT last_spin FROM wheel_cooldowns WHERE user_id=?", (uid,))
+            row = cursor.fetchone()
+            if row:
+                last_time = datetime.fromisoformat(row[0])
+                if datetime.now() - last_time < timedelta(hours=24):
+                    rem = timedelta(hours=24) - (datetime.now() - last_time)
+                    hrs = int(rem.total_seconds() // 3600)
+                    mins = int((rem.total_seconds() % 3600) // 60)
+                    bot.answer_callback_query(call.id, f"⏳ انتظر {hrs} ساعة و {mins} دقيقة.", show_alert=True)
+                    return
+
+            cursor.execute("SELECT prize_name, probability FROM wheel_prizes")
+            prizes_rows = cursor.fetchall()
+
+        if not prizes_rows:
+            bot.answer_callback_query(call.id, "⚠️ لا توجد جوائز مضافة حالياً.", show_alert=True)
+            return
+
+        names = [r[0] for r in prizes_rows]
+        weights = [max(float(r[1] or 0), 0.0) for r in prizes_rows]
+        if sum(weights) <= 0:
+            won_prize = random.choice(names)
+        else:
+            won_prize = random.choices(names, weights=weights, k=1)[0]
+
+        nums = re.findall(r"\d+", won_prize)
+        points_won = int(nums[0]) if nums else 10
+
+        with db_lock:
+            cursor.execute("UPDATE users SET balance=balance+?, spins=spins+1 WHERE user_id=?", (points_won, uid))
+            cursor.execute("INSERT OR REPLACE INTO wheel_cooldowns (user_id, last_spin) VALUES (?, ?)", (uid, datetime.now().isoformat()))
+            db.commit()
+
+        bot.answer_callback_query(call.id, f"🎉 مبروك! ربحت: {won_prize}", show_alert=True)
+        bot.send_message(chat_id, f"🎡 نتيجة عجلة الحظ:\n\n🏆 الجائزة: {won_prize}\n💰 تمت إضافة {points_won} نقطة إلى رصيدك.")
+        return
 
     if data.startswith("reply_user_"):
         if not is_admin(uid):
@@ -1526,7 +1351,7 @@ def handle_text(message):
 # حلقة التشغيل الرئيسية (Polling)
 # ==================================================
 if __name__ == "__main__":
-    print("Bot and Flask WebApp are starting...")
+    print("Bot is starting...")
     while True:
         try:
             bot.infinity_polling(skip_pending=True, timeout=20, long_polling_timeout=20)
